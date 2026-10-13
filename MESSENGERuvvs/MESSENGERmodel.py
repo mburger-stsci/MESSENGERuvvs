@@ -1,9 +1,11 @@
 import numpy as np
 from sklearn.neighbors import KDTree
+import pandas as pd
 import astropy.units as u
 from astropy.modeling import models, fitting
 from astropy.visualization import PercentileInterval
 from astropy.time import Time
+import copy
 import h5py
 from nexoclom2.data_simulation.ModelResult import ModelResult
 
@@ -88,6 +90,7 @@ class MESSENGERModel(ModelResult):
         self.compute_radiance(scdata, output, chunksize)
         fitfactor, goodness = self.determine_source_rate(scdata)
         self.radiance *= fitfactor
+        self.column *= fitfactor
         self.sourcerate = fitfactor * output.sourcerate
         self.goodness_of_fit = goodness
         
@@ -178,7 +181,22 @@ class MESSENGERModel(ModelResult):
             
             t1 = Time.now()
             print((t1-t0).to(u.s))
-            
+    
+    def __getitem__(self, q_):
+        if isinstance(q_, int):
+            q = slice(q_, q_ + 1)
+        elif isinstance(q_, (slice, np.ndarray)):
+            q = q_
+        elif isinstance(q_, pd.Series):
+            q = np.where(q_)[0]
+        else:
+            raise TypeError
+        
+        new = copy.deepcopy(self)
+        new.radiance = self.radiance[q]
+        new.column = self.column[q]
+        return new
+    
     def make_mask(self, scdata):
         mask = np.array([True for _ in scdata.radiance])
         return mask

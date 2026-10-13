@@ -287,7 +287,7 @@ class MESSENGERdata:
     def __getitem__(self, q_):
         if isinstance(q_, int):
             q = slice(q_, q_ + 1)
-        elif isinstance(q_, slice) or isinstance(q_, np.ndarray):
+        elif isinstance(q_, (slice, np.ndarray)):
             q = q_
         elif isinstance(q_, pd.Series):
             q = np.where(q_)[0]
