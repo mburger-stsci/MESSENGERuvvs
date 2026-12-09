@@ -23,7 +23,7 @@ from MESSENGERuvvs.get_datapath import get_datapath
 from MESSENGERuvvs.load_MESSENGER_kernels import MESSENGER_kernels
 
 
-def determine_mercyear(datatime, config):
+def determine_mercyear(datatime):
     yrnum = pd.read_pickle(os.path.join(path, 'data', 'MES_merc_year.pkl'))
     
     # datatime_ = datatime.apply(pd.Timestamp)

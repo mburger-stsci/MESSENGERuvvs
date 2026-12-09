@@ -3,11 +3,11 @@ from sklearn.neighbors import KDTree
 import pandas as pd
 import astropy.units as u
 from astropy.modeling import models, fitting
-from astropy.visualization import PercentileInterval
 from astropy.time import Time
 import copy
 import h5py
 from nexoclom2.data_simulation.ModelResult import ModelResult
+from MESSENGERuvvs.load_MESSENGER_kernels import MESSENGER_kernels
 
 
 class MMPacket:
@@ -95,6 +95,8 @@ class MESSENGERModel(ModelResult):
         self.goodness_of_fit = goodness
         
     def compute_radiance(self, data, output, chunksize):
+        kernels = MESSENGER_kernels()
+        
         print(f'Number of data points: {len(data)}')
         mercury = output.objects['Mercury']
         dist_from_plan = np.sqrt(data.x**2 + data.y**2 + data.z**2)
@@ -119,9 +121,9 @@ class MESSENGERModel(ModelResult):
         
         print('Determining radiance')
         with h5py.File(output.savefile) as store:
+            t0 = Time.now()
             final_state = store['final_state']
             
-            t0 = Time.now()
             ct, npack = 0, final_state['time'].shape[0]
             it = 0
             print(npack, npack//chunksize+1)
@@ -150,6 +152,7 @@ class MESSENGERModel(ModelResult):
                     width = 2*t*np.sin(self.dphi)
                     inds = np.unique(np.concatenate(tree.query_radius(pts_los, width)))
                     packets_inds = packets[inds]
+                    # packets_inds = packets
                     
                     # angle between points and s/c boresight
                     x_rel_sc = packets_inds.X - xyz
@@ -159,16 +162,19 @@ class MESSENGERModel(ModelResult):
                     # Determine the projection of the packet onto the LOS in view of s/c
                     in_view = ((cos_theta > np.cos(self.dphi)) &
                                (r_rel_sc*cos_theta < dist_from_plan[i]))
-                    
+
                     if np.any(in_view):
                         # distance from s/c along los
-                        los_r = r_rel_sc[in_view]*cos_theta[in_view]
-                        
-                        # locations of packets projected onto los rel Mercury
-                        los_xyz = xyz + los_r[:,np.newaxis]*bore
                         sub = packets_inds[in_view]
-                        
-                        # compute column density
+
+                        # locations of packets projected onto los rel Mercury
+                        los_r = r_rel_sc[in_view]*cos_theta[in_view]
+                        los_xyz = xyz + los_r[:,np.newaxis]*bore
+
+                        # Check to make sure packets aren't in shadow
+                        sub.X = los_xyz
+
+                        # compute column density & radiance
                         rad_per_atom = self.radiance_per_atom(sub, output)
                         area_pix = np.pi * (r_rel_sc[in_view]*np.sin(self.dphi))**2
                         col = sub.frac * output.atoms_per_packet/area_pix.to(u.cm**2)
@@ -179,6 +185,7 @@ class MESSENGERModel(ModelResult):
                         pass
                 del packets
             
+            kernels.unload()
             t1 = Time.now()
             print((t1-t0).to(u.s))
     
@@ -207,9 +214,9 @@ class MESSENGERModel(ModelResult):
         else:
             pass
         if use_weights:
-            weights = 1./scdata.data.sigma.values[mask]**2
+            weights = scdata.data.sigma[mask]
         else:
-            weights = np.ones_like(scdata.sigma[mask])
+            weights = None
             
         linmodel = models.Multiply()
         fitter = fitting.LinearLSQFitter()

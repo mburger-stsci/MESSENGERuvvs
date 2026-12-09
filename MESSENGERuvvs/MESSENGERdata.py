@@ -229,9 +229,9 @@ class MESSENGERdata:
                 self.x = data.x.values*unit
                 self.y = data.y.values*unit
                 self.z = data.z.values*unit
-                self.r = np.sqrt(data.x**2 + data.y**2 + data.z**2)
+                self.r = np.sqrt(self.x**2 + self.y**2 + self.z**2)
                 self.orbit = data.orbit.values
-                self.merc_year = data.year.values
+                self.merc_year = data.year.values.astype(int)
                 self.radiance = data.radiance.values*u.kR
                 self.sigma = data.sigma.values*u.kR
                 self.xbore = data.xbore.values
