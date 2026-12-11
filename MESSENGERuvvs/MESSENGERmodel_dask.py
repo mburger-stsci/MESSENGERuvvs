@@ -5,6 +5,7 @@ import astropy.units as u
 from astropy.modeling import models, fitting
 from astropy.time import Time
 import dask
+from dask.diagnostics import ProgressBar
 import copy
 import h5py
 from nexoclom2.data_simulation.ModelResult import ModelResult
@@ -34,6 +35,9 @@ class MMPacket:
             return new
         else:
             return None
+    
+    def __len__(self):
+        return len(self.time)
 
 
 class MESSENGERModel(ModelResult):
@@ -70,7 +74,7 @@ class MESSENGERModel(ModelResult):
     UVVS boresight
     
     """
-    def __init__(self, scdata, output, params=None, chunksize=10_000_000):
+    def __init__(self, scdata, output, params=None, nchunks=10):
         if params is None:
             params = {'quantity': 'radiance'}
         else:
@@ -87,52 +91,42 @@ class MESSENGERModel(ModelResult):
         self.radiance = np.zeros(len(scdata))*u.kR
         self.column = np.zeros(len(scdata))/u.cm**2
         self.packets = np.zeros(len(scdata), dtype=int)
-        self.compute_radiance(scdata, output, chunksize)
+        self.compute_radiance(scdata, output, nchunks)
         fitfactor, goodness = self.determine_source_rate(scdata)
         self.radiance *= fitfactor
         self.column *= fitfactor
         self.sourcerate = fitfactor * output.sourcerate
         self.goodness_of_fit = goodness
         
-    def compute_radiance(self, data, output, chunksize):
+    def compute_radiance(self, data, output, nchunks=10):
         print('Determining radiance')
+        t0 = Time.now()
         with h5py.File(output.savefile) as store:
-            t0 = Time.now()
             final_state = store['final_state']
             
             ct, npack = 0, final_state['time'].shape[0]
-            it = 0
+        it = 0
+        
+        chunksize = int(npack//nchunks) + 1
+        print(npack, nchunks, chunksize)
+        results = []
+        while ct < npack:
+            end = np.min([npack, ct+chunksize])
+            result = self.iteration(data, output, ct, end)
+            results.append(result)
+            ct = end
+            it += 1
             
-            print(npack, npack//chunksize+1)
-            results = []
-            while ct < npack:
-                # print(f'model iteration {it}')
-                packets = MMPacket()
-                end = np.min([npack, ct+chunksize])
-                packets.time = final_state['time'][ct:end]*u.s
-                packets.X = np.column_stack([final_state['x'][ct:end],
-                                             final_state['y'][ct:end],
-                                             final_state['z'][ct:end]])*output.unit
-                packets.vx = final_state['vx'][ct:end]*output.unit/u.s
-                packets.vy = final_state['vy'][ct:end]*output.unit/u.s
-                packets.vz = final_state['vz'][ct:end]*output.unit/u.s
-                packets.frac = final_state['frac'][ct:end]
-                
-                result = self.iteration(packets, data, output)
-                results.append(result)
-                ct = end
-                it += 1
-                
-                del packets
-                
-            column, radiance, packs = self.combine_iterations(results).compute()
-            self.column = column
-            self.radiance = radiance
-            self.packets = packs
-            
-            t1 = Time.now()
-            print((t1-t0).to(u.s))
-            
+        final = self.combine_iterations(results)
+        with ProgressBar():
+            column, radiance, packs = final.compute()
+        self.column = column
+        self.radiance = radiance
+        self.packets = packs
+
+        t1 = Time.now()
+        print((t1-t0).to(u.s))
+        
     @dask.delayed
     def combine_iterations(self, results):
         cunit = results[0][0].unit
@@ -144,7 +138,20 @@ class MESSENGERModel(ModelResult):
         return column, radiance, packs
         
     @dask.delayed
-    def iteration(self, packets, data, output):
+    def iteration(self, data, output, pack0, pack1):
+        print(len(data), f'Packets {pack0} to {pack1}')
+        with h5py.File(output.savefile) as store:
+            final_state = store['final_state']
+            packets = MMPacket()
+            packets.time = final_state['time'][pack0:pack1]*u.s
+            packets.X = np.column_stack([final_state['x'][pack0:pack1],
+                                         final_state['y'][pack0:pack1],
+                                         final_state['z'][pack0:pack1]])*output.unit
+            packets.vx = final_state['vx'][pack0:pack1]*output.unit/u.s
+            packets.vy = final_state['vy'][pack0:pack1]*output.unit/u.s
+            packets.vz = final_state['vz'][pack0:pack1]*output.unit/u.s
+            packets.frac = final_state['frac'][pack0:pack1]
+        
         mercury = output.objects['Mercury']
         dist_from_plan = np.sqrt(data.x**2 + data.y**2 + data.z**2)
         
@@ -210,7 +217,9 @@ class MESSENGERModel(ModelResult):
                 packs[i] = in_view.sum()
             else:
                 pass
-            
+
+        del packets
+        
         return column, radiance, packs
 
     def __getitem__(self, q_):

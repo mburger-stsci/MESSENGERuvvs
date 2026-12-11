@@ -1,14 +1,11 @@
-import os
+from nexoclom2 import NexoclomConfig
+from nexoclom2.utilities.exceptions import ConfigfileError
 
 
 def get_datapath():
-    configfile = os.environ['NEXOCLOMCONFIG']
-    datapath = None
-    for line in open(configfile):
-        if 'messengerdir' in line.lower():
-            datapath = line.split('=')[1].strip()
-        else:
-            pass
-
-    assert datapath is not None, 'MESSENGERDIR not set in config file'
-    return datapath
+    config = NexoclomConfig()
+    if hasattr(config, 'messengerdir'):
+        return config.messengerdir
+    else:
+        raise ConfigfileError('MESSENGERuvvs.get_data_path',
+                              'MESSENGERDIR not set in config file')

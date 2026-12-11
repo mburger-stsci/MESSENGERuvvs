@@ -10,7 +10,6 @@ from nexoclom2 import SSObject
 from MESSENGERuvvs.plot_methods import plot_bokeh, plot_plotly
 from MESSENGERuvvs.MESSENGERview import MESSENGERview
 from MESSENGERuvvs.get_datapath import get_datapath
-from MESSENGERuvvs import path
 
 
 class InputError(Exception):
